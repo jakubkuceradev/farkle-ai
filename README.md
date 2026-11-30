@@ -1,72 +1,120 @@
-# AI Agents for the Farkle Dice Game
+# Farkle AI
 
-This repository contains the implementation of the dice game Farkle, a standardized multi-agent environment using the PettingZoo library, and various Artificial Intelligence agents developed to play the game. The project focuses on designing, implementing, and evaluating different AI strategies, particularly training an agent using Reinforcement Learning (RL) within a carefully designed observation and action space.
+The dice game Farkle as a multi-agent reinforcement learning environment. The
+project implements the full rules, wraps them in a
+[PettingZoo](https://pettingzoo.farama.org/) environment, trains a PPO agent
+through self-play with Ray RLlib, and pits rule-based and learned agents
+against each other or against a human in a pygame interface.
 
-## Project Overview
+| Player vs AI | AI vs AI |
+|---|---|
+| ![A human turn: the player has selected a 1 and a 5 worth 150 points and can bank or roll again](docs/images/player-vs-ai.png) | ![The naive agent keeps a 1 and four 3s, highlighted in green, and rolls again](docs/images/ai-vs-ai.png) |
 
-The core goal of this project was to explore different AI approaches for a game with uncertainty like Farkle and to provide a framework for comparing their performance. Key aspects include:
+On the left, a human has selected a 1 and a 5 for 150 points and can bank them
+or roll the remaining dice. On the right, the naive agent keeps the
+highest-scoring dice, highlighted in green, and rolls again.
 
-*   Implementing the complete rules of Farkle.
-*   Creating a PettingZoo-compatible environment for multi-agent interaction and RL training.
-*   Designing a simplified action space for RL agents to handle the game's combinatoric complexity.
-*   Defining a suitable observation space and reward function for RL.
-*   Implementing agents based on different strategies (Naive, Heuristic, RL).
-*   Enabling evaluation through AI vs AI matches and providing modes for Human vs AI and Human vs Human play.
+## Results
 
-## Farkle Game Rules (Brief Summary)
+`match.py` plays agents against each other through the PettingZoo environment
+and swaps the seating order halfway through, so neither agent always moves
+first. Over 1,000 games per pairing to 5,000 points:
 
-Farkle is a dice game for 2+ players aiming to reach a target score (e.g., 5000). Players take turns rolling six dice. After a roll, they must set aside at least one scoring die or combination (1s, 5s, triples, straights, etc.). Remaining dice can be re-rolled ("Continue") or the turn score can be added to the total score ("Bank"). If a roll yields no scoring dice, it's a "Farkle", and the player loses all points for that turn. Using all six dice to score is "Hot Dice", allowing the player to re-roll all six.
+| Matchup | Win rate |
+|---|---:|
+| Naive vs Bank | 69.2% vs 30.8% |
+| Naive vs Random | 96.5% vs 3.5% |
+| Bank vs Random | 90.2% vs 9.8% |
 
-## Agent Types Implemented
+Pushing your luck pays off. The naive agent keeps rolling while it has more
+than three dice left and beats the agent that always banks immediately in more
+than two games out of three. Both rule-based agents beat random play by a wide
+margin.
 
-The project includes three main types of agents:
+## Making Farkle learnable
 
-1.  **Naive Agent:** Follows simple, fixed rules. It always selects the highest immediate scoring combination available and continues rolling if 3 or more dice remain, banking otherwise.
-2.  **Heuristic Agent:** A more sophisticated agent that attempts to calculate the expected value of rolling the remaining dice and compares it against the value of banking the current turn score to make decisions.
-3.  **Reinforcement Learning (RL) Agent:** Trained using the PPO algorithm. This agent learns its strategy through self-play in the PettingZoo environment, aiming to maximize its final game win rate based on sparse win/loss rewards.
+After each roll, a player chooses which scoring dice to keep and whether to
+bank or roll again. A roll of 1, 1, 2, 5, 5, 6 alone allows eight different
+scoring selections, so the raw action space is large and changes from roll to
+roll. Three design decisions make the game tractable for reinforcement
+learning:
 
-## Technical Design Highlights
+- **Reduced action space.** The agent picks how many dice to keep and whether
+  to continue or bank: `Continue_k` or `Bank_k` for k from 1 to 6, plus
+  `Pass_Turn`. The environment then keeps the highest-scoring combination of
+  k dice. Keeping fewer than the best k dice never helps, so this loses no
+  useful strategy, and an action mask hides the invalid choices.
+- **Fixed-size observation.** The agent sees its own and the leading
+  opponent's remaining score to win, its current turn score, the number of
+  dice rolled, and the best score available for each number of kept dice.
+- **Sparse reward.** +1 for winning, -1 for losing and 0 otherwise, so the
+  agent optimizes for winning games rather than for points.
 
-*   **Game Implementation:** Core Farkle game logic is implemented in Python, defining game state, actions, and rule application.
-*   **PettingZoo Environment:** The game is wrapped as a [PettingZoo AEC (Asyncronous Environment for Contemporaneous) environment](https://pettingzoo.farama.org/api/aec/). This provides a standard API (`step`, `reset`, `observe`, `rewards`, `terminations`, `truncations`, `infos`) for multi-agent interaction and RL training frameworks like Ray/RLlib.
-*   **Action Space Reduction (for RL):** The standard action space (choose *any* scorable combination) is complex. For RL training, it was reduced to a discrete set of actions representing the *intention* to keep the *best* scorable pattern of a specific length (`Continue_N`, `Bank_N`, where N is the number of dice). A `Pass_Turn` action is also included.
-*   **Observation Space (for RL):** A fixed-size vector providing relevant game information to the agent, including:
-    *   Your remaining score to win.
-    *   The opponent's remaining score to win (maximum opponent score in multi-player).
-    *   Your current turn score.
-    *   The number of dice in the current roll.
-    *   The score of the best scorable pattern for each possible length (1 to 6 dice) in the current roll (0 if none exists).
-*   **Reward Function (for RL):** A sparse reward signal is used: +1 for winning the game, -1 for losing, and 0 for all intermediate steps.
+## Agents
 
-## Game Modes
+All agents live in `farkle_ai/agents/`:
 
-The project supports the following playable modes:
+- **`NaiveAgent`:** keeps the highest-scoring dice, then rolls again while more
+  than three dice remain or all six dice scored, and banks otherwise.
+- **`BankHighestAgent`:** keeps the highest-scoring dice and always banks.
+- **`RandomAgent`:** picks any valid action.
+- **`NeuralNetworkAgent`:** plays with a PPO policy that `train.py` trains
+  through self-play with Ray RLlib. The trained checkpoint is not included in
+  the repository, so this agent is not part of the results above.
 
-*   **Player vs Player (Human vs Human):** Two human players compete.
-*   **Player vs AI (Human vs AI):** A human player competes against one of the implemented AI agents.
-*   **AI vs AI:** Two AI agents compete, primarily used for evaluating performance metrics like win rate over multiple games.
+## Project structure
 
-## Getting Started
+- `farkle_ai/game/`: the rules, scoring pattern detection, game and turn state,
+  and the engine that applies actions.
+- `farkle_ai/environment/`: the PettingZoo AEC environment, its reduced action
+  space and action masks.
+- `farkle_ai/agents/`: the agents listed above.
+- `main.py`: the pygame interface for player vs player, player vs AI, and AI
+  vs AI games.
+- `match.py`: plays agents against each other and reports win rates.
+- `train.py`: trains the PPO agent.
+- `czech_documentation.pdf`: the original project report, in Czech.
 
-To set up and run the project:
+## Development timeline
 
-1.  **Clone the repository:**
-    ```bash
-    git clone [Repository URL]
-    cd [Repository Directory]
-    ```
-2.  **Install Dependencies:**
-    Ensure you have Python (3.8+) installed. Install the necessary libraries:
-    ```bash
-    pip install -r requirements.txt
-    # or manually:
-    # pip install pygame pettingzoo gymnasium numpy torch ray[rllib]
-    ```
-    *(Note: `ray[rllib]` requires specific system dependencies like build tools.)*
-3.  **Prepare RL Checkpoint (if using NeuralNetworkAgent):** If you intend to use the `NeuralNetworkAgent` agent, you need a pre-trained Ray/RLlib checkpoint. Place the checkpoint directory in an accessible location and update the `CHECKPOINT_DIR`.
-4.  **Run the Game:**
-    You can typically run the `main.py` script and select game settings in a terminal interface. The game will run in a pygame GUI.
+The project was built in May 2025 as a semester project for the BI-ZUM
+artificial intelligence course at FIT CTU:
+
+- **6 to 8 May 2025:** rules, scoring, game state, the engine and a first GUI.
+- **13 May 2025:** the rules and engine reworked for reinforcement learning,
+  with memoized scoring pattern detection and seeded dice.
+- **15 May 2025:** the PettingZoo environment, the agents, the PPO training
+  script, and the pygame interface for all three game modes.
+- **16 May 2025:** the English README, adapted from the Czech report.
+
+## Run it
+
+The pinned dependencies in `requirements.txt` were installed with Python 3.12
+and include PyTorch and Ray RLlib.
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+```
+
+To play, run `python main.py` and answer the prompts for the game mode, the AI
+opponents and the target score. The game opens in a pygame window. Choose
+Naive, Bank or Random as opponents; Neural Network needs a checkpoint.
+
+To compare agents, pass their names to `match.py`:
+
+```sh
+python match.py naive bank -n 1000
+```
+
+The available names are `naive`, `bank`, `random` and `neural`.
+
+To use `NeuralNetworkAgent`, first set `CHECKPOINT_DIR` in both `train.py` and
+`farkle_ai/agents/neural.py` to a directory on your machine. Both files
+currently hold an absolute path from the original development machine. Then
+train a policy with `python train.py`.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+[MIT](LICENSE)
